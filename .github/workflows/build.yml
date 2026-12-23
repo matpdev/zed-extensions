@@ -1,0 +1,145 @@
+name: Build and Publish Zed Extensions
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "extensions.toml"
+      - ".github/workflows/build.yml"
+  workflow_dispatch:
+  schedule:
+    - cron: "0 6 * * *"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout registry
+        uses: actions/checkout@v4
+
+      - name: Setup Rust with wasm32-wasip2
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-wasip2
+
+      - name: Build and package extensions
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          python3 - <<'PY'
+          import json, os, shutil, subprocess, tarfile, tomllib
+          from datetime import datetime, timezone
+          from pathlib import Path
+
+          with open("extensions.toml", "rb") as f:
+              registry = tomllib.load(f)
+
+          dist_dir = Path("dist")
+          dist_dir.mkdir(exist_ok=True)
+          work_dir = Path("work")
+          work_dir.mkdir(exist_ok=True)
+
+          release_tag = "extensions"
+          repo = os.environ["REPO"]
+          entries = []
+
+          for ext_id, meta in registry.items():
+              repo_url = meta["repository"]
+              branch = meta.get("branch", "main")
+              ext_dir = work_dir / ext_id
+              subprocess.run(
+                  ["git", "clone", "--depth", "1", "--branch", branch, repo_url, str(ext_dir)],
+                  check=True,
+              )
+
+              with open(ext_dir / "extension.toml", "rb") as f:
+                  manifest = tomllib.load(f)
+
+              version = manifest["version"]
+              provides = []
+              if manifest.get("languages"):
+                  provides.append("languages")
+              if manifest.get("themes"):
+                  provides.append("themes")
+              if manifest.get("icon_themes"):
+                  provides.append("icon-themes")
+              if manifest.get("grammars"):
+                  provides.append("grammars")
+              if manifest.get("language_servers"):
+                  provides.append("language-servers")
+              if manifest.get("debug_adapters"):
+                  provides.append("debug-adapters")
+              if manifest.get("context_servers"):
+                  provides.append("context-servers")
+              if manifest.get("snippets"):
+                  provides.append("snippets")
+
+              pkg_dir = work_dir / f"pkg-{ext_id}"
+              pkg_dir.mkdir(exist_ok=True)
+              shutil.copy2(ext_dir / "extension.toml", pkg_dir / "extension.toml")
+
+              if (ext_dir / "Cargo.toml").exists():
+                  subprocess.run(
+                      ["cargo", "build", "--target", "wasm32-wasip2", "--release"],
+                      cwd=ext_dir,
+                      check=True,
+                  )
+                  wasm_files = list((ext_dir / "target" / "wasm32-wasip2" / "release").glob("*.wasm"))
+                  if not wasm_files:
+                      raise RuntimeError(f"No .wasm artifact produced for {ext_id}")
+                  shutil.copy2(wasm_files[0], pkg_dir / "extension.wasm")
+
+              for folder in ("debug_adapter_schemas", "languages", "themes", "icon_themes", "snippets"):
+                  src = ext_dir / folder
+                  if src.exists():
+                      shutil.copytree(src, pkg_dir / folder)
+
+              archive_name = f"{ext_id}-{version}.tar.gz"
+              archive_path = dist_dir / archive_name
+              with tarfile.open(archive_path, "w:gz") as tar:
+                  for item in pkg_dir.iterdir():
+                      tar.add(item, arcname=item.name)
+
+              entries.append({
+                  "id": ext_id,
+                  "name": manifest["name"],
+                  "version": version,
+                  "description": manifest.get("description"),
+                  "authors": manifest.get("authors", []),
+                  "repository": manifest.get("repository", repo_url),
+                  "schema_version": manifest.get("schema_version", 1),
+                  "wasm_api_version": None,
+                  "provides": provides,
+                  "published_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                  "download_count": 0,
+                  "download_url": f"https://github.com/{repo}/releases/download/{release_tag}/{archive_name}",
+              })
+
+          with open("index.json", "w", encoding="utf-8") as f:
+              json.dump({"data": entries}, f, indent=2)
+              f.write("\n")
+          PY
+
+      - name: Create or update GitHub Release with extension archives
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view extensions >/dev/null 2>&1; then
+            gh release upload extensions dist/*.tar.gz --clobber
+          else
+            gh release create extensions dist/*.tar.gz --title "Zed Extensions" --notes "Automated prebuilt Zed extensions"
+          fi
+
+      - name: Commit updated index.json
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add index.json
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: update extension index.json"
+            git push
+          fi

@@ -1,0 +1,7 @@
+[flutter]
+repository = "https://github.com/matpdev/zed-flutter"
+branch = "main"
+
+[dart-data-class]
+repository = "https://github.com/matpdev/zed-dart-data-class"
+branch = "main"
