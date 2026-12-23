@@ -3,7 +3,7 @@
     {
       "id": "flutter",
       "name": "Flutter",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "description": "Flutter debugger, device selector, hot reload, hot restart, and DevTools support for Zed",
       "authors": [
         "matpdev"
@@ -14,9 +14,9 @@
       "provides": [
         "debug-adapters"
       ],
-      "published_at": "2026-12-23T15:56:32Z",
+      "published_at": "2026-12-23T21:40:26Z",
       "download_count": 0,
-      "download_url": "https://github.com/matpdev/zed-extensions/releases/download/extensions/flutter-0.1.0.tar.gz"
+      "download_url": "https://github.com/matpdev/zed-extensions/releases/download/extensions/flutter-0.1.1.tar.gz"
     },
     {
       "id": "dart-data-class",
@@ -32,7 +32,7 @@
       "provides": [
         "language-servers"
       ],
-      "published_at": "2026-12-23T15:56:46Z",
+      "published_at": "2026-12-23T21:40:48Z",
       "download_count": 0,
       "download_url": "https://github.com/matpdev/zed-extensions/releases/download/extensions/dart-data-class-0.1.0.tar.gz"
     }
